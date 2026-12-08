@@ -4131,7 +4131,7 @@ class MultiAccountManagerTests(unittest.TestCase):
             ist_dt = utc_dt.astimezone(manager.IST)
             self.assertEqual((ist_dt.hour, ist_dt.minute), exp_hm)
         self.assertIn("queue: max", prod_wf)
-        self.assertIn("ref: main", prod_wf)
+        self.assertIn("|| 'main' }}", prod_wf)
         self.assertIn('MANAGER_SUMMARY_POLICY: "once_per_day_unless_changed"', prod_wf)
         self.assertIn('MANAGER_NOTIFY_SUMMARY: "auto"', prod_wf)
         self.assertIn("default: diagnostic", prod_wf)
