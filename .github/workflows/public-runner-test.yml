@@ -1,0 +1,19 @@
+
+name: Public Runner Access Test
+
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - name: Test runner availability
+        run: |
+          echo "SUCCESS: GitHub runner started."
+          echo "Operating system: $RUNNER_OS"
+          echo "Architecture: $RUNNER_ARCH"
+          
