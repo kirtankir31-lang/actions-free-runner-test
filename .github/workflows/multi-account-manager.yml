@@ -1,0 +1,160 @@
+name: Xiaomi Nine-Account Active Manager
+
+on:
+  # Production schedule stays disabled during clean-public migration review.
+  # Enable only after private state repository + Actions secrets are verified:
+  # schedule:
+  #   # Primary: 00:15 IST (18:45 UTC on the previous day).
+  #   - cron: "45 18 * * *"
+  #   # Retry 1: 01:15 IST.
+  #   - cron: "45 19 * * *"
+  #   # Final retry: 02:15 IST.
+  #   - cron: "45 20 * * *"
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "diagnostic = inspect only; claim = run enabled accounts"
+        required: true
+        type: choice
+        options:
+          - diagnostic
+          - claim
+        default: diagnostic
+
+# Public-repository least privilege: never write to the public repository and
+# never trigger this workflow on pull_request / pull_request_target events.
+permissions:
+  contents: read
+
+# Serialize every run under one shared group; cancel-in-progress: false preserves an
+# active primary run while queue: max buffers up to 100 pending runs (finite queue limit).
+concurrency:
+  group: xiaomi-daily-fire-checkin
+  queue: max
+  cancel-in-progress: false
+
+jobs:
+  manage-nine-active-accounts:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - name: Check out public automation repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.11"
+          cache: "pip"
+
+      - name: Cache Playwright Chromium browser
+        id: playwright-cache
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ runner.os }}-playwright-${{ hashFiles('requirements.txt') }}
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+          if [ "${{ steps.playwright-cache.outputs.cache-hit }}" != "true" ]; then
+            python -m playwright install --with-deps chromium
+          else
+            python -m playwright install-deps chromium
+          fi
+
+      - name: Mint least-privilege private state GitHub App token (optional)
+        id: app_token
+        if: vars.STATE_REPO_APP_ID != '' && secrets.STATE_REPO_APP_PRIVATE_KEY != ''
+        uses: actions/create-github-app-token@d72941d797fd3113feb6b93fd0dec494b13a2547 # v1
+        with:
+          app-id: ${{ vars.STATE_REPO_APP_ID }}
+          private-key: ${{ secrets.STATE_REPO_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ vars.STATE_REPO_NAME || 'xiaomi-rewards-state' }}
+
+      - name: Pull private manager state outside workspace
+        env:
+          STATE_REPO: ${{ vars.STATE_REPO || format('{0}/xiaomi-rewards-state', github.repository_owner) }}
+          STATE_REPO_BRANCH: ${{ vars.STATE_REPO_BRANCH || 'main' }}
+          STATE_REPO_TOKEN: ${{ steps.app_token.outputs.token || secrets.STATE_REPO_TOKEN }}
+        run: |
+          python scripts/state_repo_sync.py pull \
+            --repo "$STATE_REPO" \
+            --dir "${{ runner.temp }}/private-state" \
+            --file "multi_account_state.json" \
+            --branch "$STATE_REPO_BRANCH"
+
+      - name: Run all nine accounts in configured order
+        env:
+          # Owner-reported Xiaomi clearance + deliberate release for the requested nine-account scope.
+          XIAOMI_AUTOMATION_ENABLED: "true"
+          XIAOMI_AUTOMATION_TERMS_CONFIRMED: "true"
+          XIAOMI_ADAPTIVE_CLAIMS_RELEASED: "true"
+          MANAGER_MODE: ${{ inputs.mode || 'diagnostic' }}
+          MANAGER_SUMMARY_POLICY: "once_per_day_unless_changed"
+          MANAGER_NOTIFY_SUMMARY: "auto"
+          TELEGRAM_NOTIFY_FAILURES: "true"
+          TELEGRAM_NOTIFY_ALREADY_CLAIMED: "false"
+          MANAGER_GAP_SECONDS: "10"
+          ACCOUNT_RUN_TIMEOUT_SECONDS: "540"
+          TARGET_POINTS: "5000"
+          POINTS_PER_WEEK: "170"
+          MANAGER_STATE_FILE: ${{ runner.temp }}/private-state/multi_account_state.json
+          MANAGER_REQUIRE_EXTERNAL_STATE: "true"
+          MANAGER_SUPPRESS_PUBLIC_ARTIFACTS: "true"
+          MANAGER_PUBLIC_SAFE_LOGS: "true"
+          ACCOUNT_LABELS_JSON: ${{ secrets.ACCOUNT_LABELS_JSON }}
+          CLAIM_BUTTON_SELECTOR: ${{ vars.CLAIM_BUTTON_SELECTOR }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+
+          # Primary 9 accounts mapped strictly to numeric Actions secrets & variables.
+          MI_STORAGE_STATE_ACCOUNT1_B64: ${{ secrets.MI_STORAGE_STATE_ACCOUNT1_B64 || secrets.MI_STORAGE_STATE_B64 }}
+          ENABLE_DAILY_CLAIM_ACCOUNT1: ${{ vars.ENABLE_DAILY_CLAIM_ACCOUNT1 || vars.ENABLE_DAILY_CLAIM || 'true' }}
+          MI_STORAGE_STATE_ACCOUNT2_B64: ${{ secrets.MI_STORAGE_STATE_ACCOUNT2_B64 }}
+          ENABLE_DAILY_CLAIM_ACCOUNT2: ${{ vars.ENABLE_DAILY_CLAIM_ACCOUNT2 || 'true' }}
+          MI_STORAGE_STATE_ACCOUNT3_B64: ${{ secrets.MI_STORAGE_STATE_ACCOUNT3_B64 }}
+          ENABLE_DAILY_CLAIM_ACCOUNT3: ${{ vars.ENABLE_DAILY_CLAIM_ACCOUNT3 || 'true' }}
+          MI_STORAGE_STATE_ACCOUNT4_B64: ${{ secrets.MI_STORAGE_STATE_ACCOUNT4_B64 }}
+          ENABLE_DAILY_CLAIM_ACCOUNT4: ${{ vars.ENABLE_DAILY_CLAIM_ACCOUNT4 || 'true' }}
+          MI_STORAGE_STATE_ACCOUNT5_B64: ${{ secrets.MI_STORAGE_STATE_ACCOUNT5_B64 }}
+          ENABLE_DAILY_CLAIM_ACCOUNT5: ${{ vars.ENABLE_DAILY_CLAIM_ACCOUNT5 || 'true' }}
+          MI_STORAGE_STATE_ACCOUNT6_B64: ${{ secrets.MI_STORAGE_STATE_ACCOUNT6_B64 }}
+          ENABLE_DAILY_CLAIM_ACCOUNT6: ${{ vars.ENABLE_DAILY_CLAIM_ACCOUNT6 || 'true' }}
+          MI_STORAGE_STATE_ACCOUNT7_B64: ${{ secrets.MI_STORAGE_STATE_ACCOUNT7_B64 }}
+          ENABLE_DAILY_CLAIM_ACCOUNT7: ${{ vars.ENABLE_DAILY_CLAIM_ACCOUNT7 || 'true' }}
+          MI_STORAGE_STATE_ACCOUNT8_B64: ${{ secrets.MI_STORAGE_STATE_ACCOUNT8_B64 }}
+          ENABLE_DAILY_CLAIM_ACCOUNT8: ${{ vars.ENABLE_DAILY_CLAIM_ACCOUNT8 || 'true' }}
+          MI_STORAGE_STATE_ACCOUNT9_B64: ${{ secrets.MI_STORAGE_STATE_ACCOUNT9_B64 }}
+          ENABLE_DAILY_CLAIM_ACCOUNT9: ${{ vars.ENABLE_DAILY_CLAIM_ACCOUNT9 || 'true' }}
+        run: python multi_account_manager.py
+
+      - name: Persist manager state to private state repository
+        if: always() && hashFiles(format('{0}/private-state/multi_account_state.json', runner.temp)) != ''
+        env:
+          STATE_REPO_BRANCH: ${{ vars.STATE_REPO_BRANCH || 'main' }}
+          STATE_REPO_TOKEN: ${{ steps.app_token.outputs.token || secrets.STATE_REPO_TOKEN }}
+        run: |
+          python scripts/state_repo_sync.py push \
+            --dir "${{ runner.temp }}/private-state" \
+            --file "multi_account_state.json" \
+            --branch "$STATE_REPO_BRANCH"
+
+      - name: Notify Telegram on workflow job failure
+        if: failure()
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          WORKFLOW_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          python -c "import os; import multi_account_manager as m; m.send_telegram('⚠️ XIAOMI WORKFLOW FAILURE\nEvent: ' + os.environ['EVENT_NAME'] + '\nCheck run logs (private artifacts suppressed): ' + os.environ['WORKFLOW_RUN_URL'])"
+
+      - name: Scrub temporary private state from runner disk
+        if: always()
+        run: rm -rf "${{ runner.temp }}/private-state" artifacts/diagnostic.txt artifacts/*.png artifacts/multi-account

@@ -1,0 +1,74 @@
+# Xiaomi India Daily Fire Check-in Bot
+
+**Operational scope (6 December 2026):** The owner reports Xiaomi has cleared the intended nine-account arrangement and the Daily Fire check-in automation method. This is an owner-provided attestation; this repository does not independently verify or store Xiaomi's correspondence. The production workflow in `.github/workflows/multi-account-manager.yml` runs the sequential nine-account manager at **00:15, 01:15, and 02:15 IST**. Manual dispatch defaults to diagnostic mode. The scheduled workflow explicitly opens the three runtime switches for this reported scope.
+
+The bot targets only the Daily Fire check-in control on:
+
+`https://m.store.mi.com/in/user/points-center`
+
+## Exact scope
+
+- **One action:** press the same visible, enabled Daily Fire/check-in toggle once when Xiaomi reports that today's check-in is available.
+- **Streak bonus:** Xiaomi controls the seventh-day bonus as part of its normal reward behaviour. No separate bonus button or task is automated.
+- **Idempotency:** if Xiaomi already reports today's check-in complete, no duplicate click is sent.
+- **Not automated:** monthly sharing, referral, social, invitation, weekly chest, or other reward tasks; no OTP/CAPTCHA/geolocation/anti-bot bypass; no positional or ambiguous clicks.
+
+## Daily schedule and account order
+
+The scheduled workflow starts at 00:15 IST and retries at 01:15 and 02:15 IST on standard GitHub-hosted `ubuntu-24.04` runners (`permissions: contents: read` on this public repository). One concurrency group serializes the runs, the manager processes accounts strictly sequentially with a fixed 10-second cooldown between accounts (`MANAGER_GAP_SECONDS="10"`), and private operational state (`multi_account_state.json`) is retrieved from and pushed back to a separate **private state repository** outside the runner workspace.
+
+The sequential daily runner processes all nine primary accounts in the operational order below (this is only the daily script execution order, **not** a monthly slot priority or fixed rotation):
+
+1. Account 2 (A2)
+2. Account 1 (A1)
+3. Account 3 (A3)
+4. Account 4 (A4)
+5. Account 5 (A5)
+6. Account 6 (A6)
+7. Account 7 (A7)
+8. Account 8 (A8)
+9. Account 9 (A9)
+
+Display labels for private Telegram summaries are resolved from the private state file (`accounts[id].label`) or optional secret `ACCOUNT_LABELS_JSON`, while public logs and source remain sanitized (`MANAGER_PUBLIC_SAFE_LOGS=true`, `MANAGER_SUPPRESS_PUBLIC_ARTIFACTS=true`). Account enable variables remain individually configurable through `ENABLE_DAILY_CLAIM_ACCOUNT1` through `ENABLE_DAILY_CLAIM_ACCOUNT9` (`ENABLE_DAILY_CLAIM` supported as legacy fallback for A1). Missing secrets, manual reauthentication, degraded sessions, and an unsuccessful initial diagnostic can still keep an individual account in monitoring mode. The seven-day claim-probation wait is retired: it remains historical telemetry only and no longer delays an otherwise healthy, enabled account.
+
+## Post-5,000 check-in behaviour
+
+**Daily check-in actions continue when the wallet reaches or exceeds 5,000 points, and they are not stopped solely because the annual credit ledger is closed or unreconciled.** The wallet ceiling and annual credit ledger affect whether Xiaomi credits points, not whether an otherwise eligible daily check-in action may be attempted.
+
+- When the wallet cannot accept the expected +10 or +110 reward, the manager records that the reward may lapse but still permits the eligible check-in action.
+- If Xiaomi confirms the check-in and the wallet has no net increase, the event is recorded as an **uncredited check-in observation**. It is never added to credited-point totals or expiry lots.
+- Only a verified expected wallet delta is recorded as a credited Daily Fire event.
+- **Same-calendar-year re-earning after verified redemptions (owner-confirmed rule):** cumulative calendar-year gross credits remain preserved immutably for audit, while an owner-recorded verified redemption reopens same-year earning capacity up to the remaining space below the 5,000-point wallet ceiling (`5,000 -> 0` opens up to `5,000`; `5,000 -> 2,500` opens up to `2,500`). Multiple redemption/refill cycles are supported within the same calendar year. Unverified redemptions, expired points, and cancellation restorations never create fake headroom or new earned credits.
+
+Missing annual baselines and point-lot reconciliation can make future refill forecasts unavailable or conservative. They do **not** independently suppress an otherwise eligible Daily Fire check-in action.
+
+## Runtime controls and safeguards
+
+The production workflow explicitly sets:
+
+- `XIAOMI_AUTOMATION_ENABLED=true`
+- `XIAOMI_AUTOMATION_TERMS_CONFIRMED=true`
+- `XIAOMI_ADAPTIVE_CLAIMS_RELEASED=true`
+
+Local scripts default these controls to false when run outside the production workflow. The terms-confirmation switch represents the owner's attestation; it is not itself proof of permission and must not be used to extend the automation beyond the owner's reported scope.
+
+The manager refreshes Xiaomi's live check-in/streak state before a click, compares the live wallet with the manager's same-day snapshot, enforces the streak planner, and refuses ambiguous or unverifiable interactions. Session recovery remains manual. Never commit session JSON, cookies, encoded storage states, or Telegram credentials.
+
+## 5,000-point readiness planner
+
+The planner dynamically evaluates all nine primary accounts to identify an eligible account with a verified, non-expiring 5,000-point wallet during days 1–14 of each monthly slot. No account has a fixed month or privileged position. Configuring a secret alone does not certify a session until a read-only diagnostic verifies session health (`SESSION_NOT_VERIFIED_BY_DIAGNOSTIC`). Refill countdowns start only after an owner-recorded redemption transaction (`scripts/record_mi_points_redemption.py` / `record_redemption_transaction`) and reconciled point lots, while owner-verified cancellation restorations and exact expiry events are recorded via `scripts/record_mi_points_adjustment.py` (`record_redemption_cancellation` / `record_point_expiry_event`). Reconciliations and refills use account-specific verified earning history, remaining allowance across verified redemption cycles, and point-lot expiry projections; per-account reset-aware streak history (`streak_memory.py`) independently tracks IST claim/reset timelines while keeping fresh Xiaomi API checks authoritative and never inferring current-day availability from history alone. When a ledger is unreconciled, annual allowance is unknown or exhausted, expiry data is insufficient, same-day credit ordering is ambiguous, or the observed earning rate is untrusted, the slot is marked `NOT_CERTIFIABLE` rather than inventing a readiness date; the ideal 170-points/week figure is only a theoretical reference. Exact point lots must add up to the current wallet balance; estimates are marked separately from exact expiry dates.
+
+## Telegram status and operations
+
+The daily Telegram summary separates:
+- whether the global check-in release switch is open;
+- how many annual-credit/expiry ledgers are ready for reliable forecasts;
+- confirmed check-ins, balance changes, session health, and accounts needing attention.
+
+An unreconciled annual ledger must not be reported as though it disables daily check-in actions.
+
+## Public / private separation security
+
+- Operational state (`multi_account_state.json`), account labels, balances, ledgers, and pacing histories live strictly in a dedicated private Git repository referenced by `vars.STATE_REPO` and authenticated with a narrow-scope GitHub App token (`STATE_REPO_APP_ID` / `STATE_REPO_APP_PRIVATE_KEY`) or single-repo fine-grained PAT (`STATE_REPO_TOKEN`).
+- The public repository grants Actions workflows `contents: read` only, never triggers production runs on `pull_request` / `pull_request_target`, redacts sensitive balances/labels from runner stdout, and disables screenshot/diagnostic artifact uploads (`MANAGER_SUPPRESS_PUBLIC_ARTIFACTS=true`).
+- GitHub branch/ruleset protection should be enabled on `main` once the repository is public.

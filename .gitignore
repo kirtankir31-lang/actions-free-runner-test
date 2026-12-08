@@ -1,0 +1,30 @@
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+auth*.json
+storage-state*.json
+*storage_state*.json
+.env
+.env.*
+*.pem
+*.key
+*.bak
+artifacts/
+playwright-report/
+*.log
+diagnostic.txt
+*.png
+.DS_Store
+Thumbs.db
+
+# Local Mi Points reconciliation inputs; never commit account-history exports.
+point-lots*.json
+mi-points-ledger-reconciliation*.json
+
+# Operational nine-account state lives exclusively in a separate private repository.
+data/multi_account_state.json
+
+# Local state backups and atomic-write temporary files.
+*.pre-reconcile.*.bak
+*.tmp
