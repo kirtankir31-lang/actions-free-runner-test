@@ -70,6 +70,9 @@ class PublicRepoPrivacyAndWorkflowSecurityTests(unittest.TestCase):
         self.assertIn("actions/create-github-app-token@", wf)
         self.assertIn("STATE_REPO_TOKEN", wf)
         self.assertIn("${{ runner.temp }}/private-state", wf)
+        # GitHub Actions disallows `secrets.*` inside step `if:` conditions and `hashFiles` cannot scan runner.temp.
+        self.assertNotRegex(wf, r"(?m)^\s*if:.*\bsecrets\.")
+        self.assertNotIn("hashFiles(format('{0}/private-state", wf)
 
     def test_ci_workflow_is_read_only_and_ignores_external_state(self):
         ci_wf = WORKFLOW_TESTS.read_text(encoding="utf-8")

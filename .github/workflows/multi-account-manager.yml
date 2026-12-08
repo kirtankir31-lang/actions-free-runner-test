@@ -69,7 +69,7 @@ jobs:
 
       - name: Mint least-privilege private state GitHub App token (optional)
         id: app_token
-        if: vars.STATE_REPO_APP_ID != '' && secrets.STATE_REPO_APP_PRIVATE_KEY != ''
+        if: vars.STATE_REPO_APP_ID != ''
         uses: actions/create-github-app-token@d72941d797fd3113feb6b93fd0dec494b13a2547 # v1
         with:
           app-id: ${{ vars.STATE_REPO_APP_ID }}
@@ -135,15 +135,19 @@ jobs:
         run: python multi_account_manager.py
 
       - name: Persist manager state to private state repository
-        if: always() && hashFiles(format('{0}/private-state/multi_account_state.json', runner.temp)) != ''
+        if: always()
         env:
           STATE_REPO_BRANCH: ${{ vars.STATE_REPO_BRANCH || 'main' }}
           STATE_REPO_TOKEN: ${{ steps.app_token.outputs.token || secrets.STATE_REPO_TOKEN }}
         run: |
-          python scripts/state_repo_sync.py push \
-            --dir "${{ runner.temp }}/private-state" \
-            --file "multi_account_state.json" \
-            --branch "$STATE_REPO_BRANCH"
+          if [ -f "${{ runner.temp }}/private-state/multi_account_state.json" ]; then
+            python scripts/state_repo_sync.py push \
+              --dir "${{ runner.temp }}/private-state" \
+              --file "multi_account_state.json" \
+              --branch "$STATE_REPO_BRANCH"
+          else
+            echo "Private state file not present; skipping push."
+          fi
 
       - name: Notify Telegram on workflow job failure
         if: failure()
